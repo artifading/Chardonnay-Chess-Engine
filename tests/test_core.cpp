@@ -1,8 +1,9 @@
-// Tests for the parts of the engine that already exist: types, bitboards, FEN, UCI.
+// Unit tests: types, bitboards, FEN, UCI, make/unmake and move generation basics.
 
 #include <sstream>
 
 #include "bitboard.h"
+#include "movegen.h"
 #include "position.h"
 #include "test.h"
 #include "types.h"
@@ -128,6 +129,52 @@ TEST(uci_position_fen) {
   std::ostringstream out;
   Uci(in, out).loop();
   CHECK(out.str().find("Fen: 8/8/8/4k3/8/8/8/4K3 b - - 5 40") != std::string::npos);
+}
+
+TEST(uci_position_moves) {
+  // Includes a capture, castling and a pawn double push.
+  std::istringstream in(
+      "position startpos moves e2e4 d7d5 e4d5 g8f6 g1f3 f6d5 f1c4 e7e6 e1g1 c7c5\nd\n");
+  std::ostringstream out;
+  Uci(in, out).loop();
+  CHECK(out.str().find("Fen: rnbqkb1r/pp3ppp/4p3/2pn4/2B5/5N2/PPPP1PPP/RNBQ1RK1 w kq c6 0 6") !=
+        std::string::npos);
+}
+
+TEST(uci_rejects_illegal_move) {
+  std::istringstream in("position startpos moves e2e5\n");
+  std::ostringstream out;
+  Uci(in, out).loop();
+  CHECK(out.str().find("illegal move: e2e5") != std::string::npos);
+}
+
+// --- Make / unmake --------------------------------------------------------------
+
+TEST(make_unmake_restores_position) {
+  Position pos;
+  CHECK(pos.set_fen("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"));
+  const std::string before = pos.fen();
+  MoveList moves;
+  generate_legal_moves(pos, moves);
+  CHECK_EQ(moves.size(), 48);
+  for (const Move m : moves) {
+    UndoInfo undo;
+    pos.make_move(m, undo);
+    CHECK(pos.fen() != before);
+    pos.unmake_move(m, undo);
+    CHECK_EQ(pos.fen(), before);
+  }
+}
+
+TEST(checkmate_and_stalemate_have_no_moves) {
+  Position mate, stalemate;
+  CHECK(mate.set_fen("rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3"));
+  CHECK(stalemate.set_fen("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"));
+  MoveList a, b;
+  generate_legal_moves(mate, a);
+  generate_legal_moves(stalemate, b);
+  CHECK(a.empty() && mate.in_check());
+  CHECK(b.empty() && !stalemate.in_check());
 }
 
 int main() { return test::run_all_tests(); }

@@ -44,10 +44,23 @@ class Position {
   int halfmove_clock() const { return halfmove_clock_; }
   int fullmove_number() const { return fullmove_number_; }
 
+  Square king_square(Color c) const { return lsb(pieces(c, KING)); }
+
+  // --- Attack queries -----------------------------------------------------
+  // Pieces of both colours attacking `s`, given the occupancy `occupied`
+  // (passing a modified occupancy lets the legality check "see through" pieces).
+  Bitboard attackers_to(Square s, Bitboard occupied) const;
+  Bitboard attackers_to(Square s) const { return attackers_to(s, occupied()); }
+
+  // Enemy pieces giving check to the side to move.
+  Bitboard checkers() const {
+    return attackers_to(king_square(side_to_move_)) & pieces(~side_to_move_);
+  }
+  bool in_check() const { return checkers() != 0; }
+
   // --- Making moves -------------------------------------------------------
-  // TODO(Chardonnay): implement in position.cpp. These are the heart of perft:
-  // every special case (castling, en passant, promotion, castling-right updates)
-  // lives here, and perft is how you prove it is right.
+  // make_move assumes `m` is legal in this position (e.g. from generate_legal_moves).
+  // unmake_move must be passed the same move and the UndoInfo filled by make_move.
   void make_move(Move m, UndoInfo& undo);
   void unmake_move(Move m, const UndoInfo& undo);
 

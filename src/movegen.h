@@ -7,9 +7,9 @@
 
 namespace chardonnay {
 
-// Flip this to true once generate_legal_moves() is written. Until then the perft
-// test suite reports "skipped" instead of failing, so CI stays green.
-constexpr bool kMoveGenImplemented = false;
+// Set to false to report the perft suite as "skipped" (e.g. while rewriting move
+// generation), instead of failing CI.
+constexpr bool kMoveGenImplemented = true;
 
 // Fixed-capacity move list: no heap allocation in the search hot path.
 // 218 is the maximum number of legal moves in any reachable chess position.

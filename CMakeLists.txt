@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(Chardonnay
-  VERSION 0.0.1
+  VERSION 0.1.0
   DESCRIPTION "A UCI chess engine written in modern C++"
   LANGUAGES CXX)
 
@@ -34,6 +34,7 @@ endif()
 # Engine core (everything except main), linked by the engine and the tests
 # ---------------------------------------------------------------------------
 add_library(chardonnay_core STATIC
+  src/attacks.cpp
   src/bitboard.cpp
   src/position.cpp
   src/movegen.cpp

@@ -2,8 +2,9 @@
 
 #include <charconv>
 #include <sstream>
-#include <stdexcept>
 #include <vector>
+
+#include "attacks.h"
 
 namespace chardonnay {
 
@@ -159,27 +160,113 @@ std::string Position::pretty() const {
   return os.str();
 }
 
-// ---------------------------------------------------------------------------
-// TODO(Chardonnay): make_move / unmake_move
-//
-// Checklist of things make_move must handle:
-//   [ ] move the piece (remove from `from`, put on `to`)
-//   [ ] captures: remember the captured piece in `undo`
-//   [ ] en passant: the captured pawn is NOT on the `to` square
-//   [ ] promotions: replace the pawn with the promoted piece
-//   [ ] castling: also move the rook
-//   [ ] update castling rights (king moves, rook moves, rook captured!)
-//   [ ] set the new en passant square after a double push
-//   [ ] halfmove clock (reset on pawn move or capture), fullmove number
-//   [ ] flip side to move
-// unmake_move restores everything from `undo` in reverse order.
-// ---------------------------------------------------------------------------
-void Position::make_move(Move /*m*/, UndoInfo& /*undo*/) {
-  throw std::logic_error("Position::make_move is not implemented yet");
+Bitboard Position::attackers_to(Square s, Bitboard occupied) const {
+  const Bitboard bishops_queens =
+      pieces(W_BISHOP) | pieces(B_BISHOP) | pieces(W_QUEEN) | pieces(B_QUEEN);
+  const Bitboard rooks_queens = pieces(W_ROOK) | pieces(B_ROOK) | pieces(W_QUEEN) | pieces(B_QUEEN);
+
+  // A white pawn attacks s exactly when a black pawn on s would attack the white pawn.
+  return (attacks::pawn(BLACK, s) & pieces(W_PAWN)) |
+         (attacks::pawn(WHITE, s) & pieces(B_PAWN)) |
+         (attacks::knight(s) & (pieces(W_KNIGHT) | pieces(B_KNIGHT))) |
+         (attacks::king(s) & (pieces(W_KING) | pieces(B_KING))) |
+         (attacks::bishop(s, occupied) & bishops_queens) |
+         (attacks::rook(s, occupied) & rooks_queens);
 }
 
-void Position::unmake_move(Move /*m*/, const UndoInfo& /*undo*/) {
-  throw std::logic_error("Position::unmake_move is not implemented yet");
+namespace {
+
+// castling_ &= mask[from] & mask[to]: moving the king or a rook, or capturing a
+// rook on its home square, removes the corresponding rights.
+constexpr std::array<std::uint8_t, SQUARE_NB> kCastlingMask = [] {
+  std::array<std::uint8_t, SQUARE_NB> mask{};
+  mask.fill(ALL_CASTLING);
+  mask[A1] = ALL_CASTLING & ~WHITE_OOO;
+  mask[H1] = ALL_CASTLING & ~WHITE_OO;
+  mask[E1] = ALL_CASTLING & ~(WHITE_OO | WHITE_OOO);
+  mask[A8] = ALL_CASTLING & ~BLACK_OOO;
+  mask[H8] = ALL_CASTLING & ~BLACK_OO;
+  mask[E8] = ALL_CASTLING & ~(BLACK_OO | BLACK_OOO);
+  return mask;
+}();
+
+constexpr int pawn_push(Color c) { return c == WHITE ? 8 : -8; }
+
+// Rook squares for a castling move, derived from the king's destination.
+constexpr Square castle_rook_from(Move m) {
+  return Square(m.flag() == KING_CASTLE ? m.to() + 1 : m.to() - 2);
+}
+constexpr Square castle_rook_to(Move m) {
+  return Square(m.flag() == KING_CASTLE ? m.to() - 1 : m.to() + 1);
+}
+
+}  // namespace
+
+void Position::make_move(Move m, UndoInfo& undo) {
+  const Color us = side_to_move_;
+  const Square from = m.from(), to = m.to();
+  const Piece moved = board_[from];
+
+  undo.captured = NO_PIECE;
+  undo.ep_square = ep_square_;
+  undo.castling = castling_;
+  undo.halfmove_clock = halfmove_clock_;
+
+  ++halfmove_clock_;
+  ep_square_ = NO_SQUARE;
+
+  if (m.flag() == EN_PASSANT) {
+    // The captured pawn sits behind the destination square, not on it.
+    const Square captured_sq = Square(to - pawn_push(us));
+    undo.captured = board_[captured_sq];
+    remove_piece(captured_sq);
+  } else if (m.is_capture()) {
+    undo.captured = board_[to];
+    remove_piece(to);
+  }
+
+  remove_piece(from);
+  put_piece(m.is_promotion() ? make_piece(us, m.promotion_type()) : moved, to);
+
+  if (m.is_castle()) {
+    const Square rook_from = castle_rook_from(m);
+    remove_piece(rook_from);
+    put_piece(make_piece(us, ROOK), castle_rook_to(m));
+  }
+
+  if (type_of(moved) == PAWN || undo.captured != NO_PIECE) halfmove_clock_ = 0;
+  if (m.flag() == DOUBLE_PUSH) ep_square_ = Square((from + to) / 2);
+
+  castling_ &= kCastlingMask[from] & kCastlingMask[to];
+
+  if (us == BLACK) ++fullmove_number_;
+  side_to_move_ = ~us;
+}
+
+void Position::unmake_move(Move m, const UndoInfo& undo) {
+  side_to_move_ = ~side_to_move_;
+  const Color us = side_to_move_;
+  const Square from = m.from(), to = m.to();
+
+  if (us == BLACK) --fullmove_number_;
+
+  const Piece moved = m.is_promotion() ? make_piece(us, PAWN) : board_[to];
+  remove_piece(to);
+  put_piece(moved, from);
+
+  if (m.is_castle()) {
+    remove_piece(castle_rook_to(m));
+    put_piece(make_piece(us, ROOK), castle_rook_from(m));
+  }
+
+  if (undo.captured != NO_PIECE) {
+    const Square captured_sq = m.flag() == EN_PASSANT ? Square(to - pawn_push(us)) : to;
+    put_piece(undo.captured, captured_sq);
+  }
+
+  ep_square_ = undo.ep_square;
+  castling_ = undo.castling;
+  halfmove_clock_ = undo.halfmove_clock;
 }
 
 }  // namespace chardonnay
